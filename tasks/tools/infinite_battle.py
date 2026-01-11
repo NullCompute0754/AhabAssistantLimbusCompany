@@ -1,6 +1,13 @@
 import win32con
 import win32gui
-from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QPushButton, QTextEdit, QCheckBox
+from PySide6.QtWidgets import (
+    QWidget,
+    QLabel,
+    QVBoxLayout,
+    QPushButton,
+    QTextEdit,
+    QCheckBox,
+)
 from PySide6.QtCore import QThread, Signal, Qt
 from PySide6.QtGui import QIcon
 
@@ -20,9 +27,10 @@ class BattleWorker(QThread):
     error_occurred = Signal(str)
     initialization_complete = Signal()
 
-    def __init__(self, defense=False, parent=None):
+    def __init__(self, defense=False, defense_on_turn1=False, parent=None):
         super().__init__(parent)
         self.defense = defense
+        self.defense_on_turn1 = defense_on_turn1
         self.initialized = False
         self.battle = Battle()  # 复用镜牢战斗逻辑
         self.background_click = cfg.background_click
@@ -54,11 +62,16 @@ class BattleWorker(QThread):
                 self.error_occurred.emit(f"游戏初始化错误: {str(e)}")
                 self.msleep(2000)
                 return
-        self.battle.fight(infinite_battle=True, defense_all_time=self.defense)
+        self.battle.fight(
+            infinite_battle=True,
+            defense_on_turn1=self.defense_on_turn1,
+            defense_all_time=self.defense,
+        )
 
     def _set_win(self):
         try:
             from module.game_and_screen import screen
+
             if not self.background_click:
                 cfg.set_value("background_click", True)
             hwnd = screen.handle
@@ -98,11 +111,12 @@ class InfiniteBattles(QWidget):
 
         # 创建布局
         layout = QVBoxLayout()
+        hotkey = cfg.shutdown_hotkey
 
         if cfg.language_in_program == "zh_cn":
-            instruction_text = '你来到了"都市"，这里是不战斗就无法生存的修罗场\n\n幸好你得到了亚哈神力的相助\n\n"亚哈降神附身代打"获得了\n\n使用<ctrl>+q 停止战斗'
+            instruction_text = f'你来到了"都市"，这里是不战斗就无法生存的修罗场\n\n幸好你得到了亚哈神力的相助\n\n"亚哈降神附身代打"获得了\n\n使用 {hotkey} 停止战斗'
         else:
-            instruction_text = "You have arrived at the 'The City', a crucible where survival is impossible without combat.\n\nFortunately, you have gained the aid of Ahab's divine power.\n\nEmpowered by Ahab's possession, she will fight for you.\n\nUse <ctrl>+q to stop the battle."
+            instruction_text = f"You have arrived at the 'The City', a crucible where survival is impossible without combat.\n\nFortunately, you have gained the aid of Ahab's divine power.\n\nEmpowered by Ahab's possession, she will fight for you.\n\nUse {hotkey} to stop the battle."
 
         self.instruction_label = QLabel(instruction_text)
         self.instruction_label.setWordWrap(True)
@@ -118,11 +132,13 @@ class InfiniteBattles(QWidget):
         # 添加控制按钮
         button_layout = QVBoxLayout()
 
-        self.start_stop_button = QPushButton("开始战斗")
+        self.start_stop_button = QPushButton(self.tr("开始战斗"))
         self.start_stop_button.clicked.connect(self.toggle_battle)
-        self.defense_box = QCheckBox("无限守备")
+        self.defense_box = QCheckBox(self.tr("无限守备"))
+        self.defense_on_turn1_box = QCheckBox(self.tr("第一回合开启守备"))
         button_layout.addWidget(self.start_stop_button)
         button_layout.addWidget(self.defense_box)
+        button_layout.addWidget(self.defense_on_turn1_box)
 
         button_layout.setAlignment(Qt.AlignCenter)
 
@@ -140,21 +156,25 @@ class InfiniteBattles(QWidget):
     def start_battle(self):
         """启动战斗工作线程"""
         if self.worker is None or not self.worker.isRunning():
-            self.worker = BattleWorker(self.defense_box.isChecked())
+            self.worker = BattleWorker(
+                defense=self.defense_box.isChecked(),
+                defense_on_turn1=self.defense_on_turn1_box.isChecked(),
+            )
             self.worker.finished.connect(self.on_battle_finished)
             self.worker.battle_executed.connect(self.on_battle_executed)
             self.worker.error_occurred.connect(self.on_error_occurred)
             self.worker.initialization_complete.connect(self.on_initialization_complete)
             self.worker.start()
-            self.start_stop_button.setText("停止战斗")
+            self.start_stop_button.setText(self.tr("停止战斗"))
             self.log_text.append("正在初始化游戏...")
             self.status_label.setText("状态：初始化中...")
             self.defense_box.setDisabled(True)
+            self.defense_on_turn1_box.setDisabled(True)
 
     def on_initialization_complete(self):
         """当初始化完成时调用"""
         self.log_text.append("游戏初始化完成，开始战斗")
-        self.status_label.setText("状态：战斗中...")
+        self.status_label.setText(self.tr("状态：战斗中..."))
 
     def on_battle_finished(self):
         self.log_text.append("战斗线程已停止")
@@ -173,6 +193,7 @@ class InfiniteBattles(QWidget):
                 self.worker.terminate()
                 self.worker.wait(1000)
             self.defense_box.setDisabled(False)
+            self.defense_on_turn1_box.setDisabled(False)
             screen.reset_win()
             auto.clear_img_cache()
 
@@ -185,16 +206,16 @@ class InfiniteBattles(QWidget):
 
     def on_battle_executed(self):
         """当执行战斗时调用"""
-        self.status_label.setText("状态：正在战斗...")
+        self.status_label.setText(self.tr("状态：正在战斗..."))
         # 避免日志过多，只偶尔记录
         import time
 
         current_time = int(time.time())
         if (
-                not hasattr(self, "_last_log_time")
-                or current_time - self._last_log_time > 10
+            not hasattr(self, "_last_log_time")
+            or current_time - self._last_log_time > 10
         ):
-            self.log_text.append("战斗操作执行")
+            self.log_text.append(self.tr("战斗操作执行"))
             self._last_log_time = current_time
 
     def on_error_occurred(self, error_msg):
