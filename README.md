@@ -45,15 +45,15 @@
 - **自动日常**：自动刷经验本、纽本，领取日常/周常奖励，领取邮件
 - **狂气换体**：自动识别并使用狂气换体力，自动合成脑啡肽模块（饼）
 - **自动镜牢**：全自动坐牢
-    - 支持多队伍轮换、循环战斗
-    - 支持自定义队伍饰品体系选择
-    - 支持镜牢主题包根据权重自动识别筛选
-    - 配置智能路线规划（优先选择事件节点）
+  - 支持多队伍轮换、循环战斗
+  - 支持自定义队伍饰品体系选择
+  - 支持镜牢主题包根据权重自动识别筛选
+  - 配置智能路线规划（优先选择事件节点）
 
 - 仿MAA式GUI
 - 自动检查版本更新
-    - 自动下载最新版本
-    - 自动执行更新操作
+  - 自动下载最新版本
+  - 自动执行更新操作
 - 所见即所得，操作简单
 - 支持多分辨率游戏窗口执行
 - 支持在任务完成后，执行自动关闭游戏或关机等操作
@@ -61,8 +61,8 @@
 ### 特色功能
 
 - 自动选队，有两种模式：
-    - 根据OCR获取队伍名称选择队伍（必须保持初始队伍名称，如【TEAM #1】）
-    - 根据队伍序号选择队伍
+  - 根据OCR获取队伍名称选择队伍（必须保持初始队伍名称，如【TEAM #1】）
+  - 根据队伍序号选择队伍
 - 镜牢根据权重自动选择主题包
 - 支持使用英语（EN），简体中文（zh_cn）作为游戏语言时运行
 - 客制化的镜牢刷取体验
@@ -89,6 +89,8 @@
 在脚本执行过程可以使用 **CTRL+Q** 按键终止脚本进程（此操作可能导致脚本再次启动时出现问题，可以通过重启脚本程序解决）
 
 同时 **ALT+P** 可以暂停脚本，**ALT+R** 可以恢复脚本
+
+以上快捷键均可以通过设置界面内的**快捷键设置**选项卡更改
 
 其他没什么需要说明的，所见即所得
 
@@ -120,7 +122,7 @@
 
 ## 注意事项
 
-- 建议使用 1920 * 1080 和 2160 * 1440 的分辨率运行</br> 未测试屏幕小于1920 * 1080的情况，不太建议在小于该分辨率下使用
+- 建议使用 1920 \* 1080 和 2160 \* 1440 的分辨率运行</br> 未测试屏幕小于1920 * 1080的情况，不太建议在小于该分辨率下使用
 - **请将设置-图像中的材质质量和渲染比例设为高，普通FPS和战斗FPS均设为60，后处理设为关闭**以便于软件进行识别。若设备性能无法满足也请尽量将
   **渲染比例设为高**，否则软件识别可能存在困难。
 - 游戏程序将在脚本启动后，被设置为窗口模式，中间如果出现切换全屏后又退出的行为，是正常的行为，无需担心
@@ -176,6 +178,8 @@ AALC的项目离不开以下开源项目的帮助
 | 三月七小助手  | [March7thAssistant](https://github.com/moesnow/March7thAssistant)                 | 从大佬这里学到了挺多                                |
 | BAAS    | [blue_archive_auto_script](https://github.com/pur1fying/blue_archive_auto_script) | 从大佬这里学习了模拟器相关代码                           |
 
+[ChineseFont.ttf](./assets/app/fonts/ChineseFont.ttf)文件来源于[LocalizeLimbusCompany](https://github.com/LocalizeLimbusCompany/LocalizeLimbusCompany)，该部分代码遵循 **CC BY-NC-SA 4.0** 许可证。版权归 LocalizeLimbusCompany 所有。
+
 ### 统一致谢
 
 直接或间接参与到本软件开发的所有人员
@@ -210,15 +214,31 @@ AALC的项目离不开以下开源项目的帮助
 
 如果你是完全不懂的小白，请通过上面的方式下载安装，不用往下看了。
 
-```cmd
-# Installation (using venv is recommended)
+### 使用 uv (推荐)
+
+```ps1
+# 克隆仓库
 git clone https://github.com/KIYI671/AhabAssistantLimbusCompany
 cd AhabAssistantLimbusCompany
-# Please use python >= 3.12
+# 通过uv下载依赖, uv工具自行下载
+uv sync --frozen
+uv run main.py
+
+# 更新
+git pull
+```
+
+### 使用 pip (不包含dev工具)
+
+```ps1
+# 克隆仓库
+git clone https://github.com/KIYI671/AhabAssistantLimbusCompany
+cd AhabAssistantLimbusCompany
+# 请使用版本高于 3.13 的 Python 二进制程序 (含GIL)
 pip install -r requirements.txt
 python main.py
 
-# Update
+# 更新
 git pull
 ```
 

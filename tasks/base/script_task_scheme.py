@@ -1,34 +1,51 @@
 import os
 import platform
 import random
+from datetime import datetime
 from sys import exc_info
 from time import sleep, time
-from datetime import datetime
 from traceback import format_exception
 
 import win32process
-from PySide6.QtCore import QThread, QMutex, QT_TRANSLATE_NOOP
 from playsound3 import playsound
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QMutex, QThread
 
-from module.ALI import auto_switch_language_in_game, AutoSwitchCon, get_game_config_from_registry
+from app import mediator
+from app.windows_toast import TemplateToast, send_toast
+from module.ALI import (
+    AutoSwitchCon,
+    auto_switch_language_in_game,
+    get_game_config_from_registry,
+)
 from module.automation import auto
 from module.config import cfg
 from module.decorator.decorator import begin_and_finish_time_log
-from module.game_and_screen import screen, game_process
+from module.game_and_screen import game_process, screen
 from module.logger import log
-from module.my_error.my_error import userStopError, unableToFindTeamError, unexpectNumError, cannotOperateGameError, \
-    netWorkUnstableError, backMainWinError, withOutGameWinError, notWaitError, withOutPicError, withOutAdminError
+from module.my_error.my_error import (
+    backMainWinError,
+    cannotOperateGameError,
+    netWorkUnstableError,
+    notWaitError,
+    unableToFindTeamError,
+    unexpectNumError,
+    userStopError,
+    withOutAdminError,
+    withOutGameWinError,
+    withOutPicError,
+)
 from tasks.base.back_init_menu import back_init_menu
-from tasks.base.make_enkephalin_module import lunacy_to_enkephalin, make_enkephalin_module
+from tasks.base.make_enkephalin_module import (
+    lunacy_to_enkephalin,
+    make_enkephalin_module,
+)
 from tasks.battle import battle
-from tasks.daily.get_prize import get_pass_prize, get_mail_prize
+from tasks.daily.get_prize import get_mail_prize, get_pass_prize
 from tasks.daily.luxcavation import EXP_luxcavation, thread_luxcavation
 from tasks.mirror.mirror import Mirror
 from tasks.teams.team_formation import select_battle_team
 from utils import pic_path
-from utils.utils import get_day_of_week, calculate_the_teams
-from app import mediator
-from app.windows_toast import send_toast, TemplateToast
+from utils.utils import calculate_the_teams, get_day_of_week
 
 
 @begin_and_finish_time_log(task_name="一次经验本")
@@ -79,7 +96,7 @@ def onetime_mir_process(team_setting, team_num: int):
             return False
     except Exception as e:
         msg = f"镜牢行动出错: {e}"
-        exc_traceback = ''.join(format_exception(*exc_info()))
+        exc_traceback = "".join(format_exception(*exc_info()))
         msg += f"\n调用栈信息:\n{exc_traceback}"
         log.error(msg)
         return False
@@ -111,25 +128,36 @@ def init_game():
             if cfg.simulator_port == 0 and cfg.mumu_instance_number == -1:
                 log.info("未设置模拟器端口或实例编号，使用默认mumu模拟器")
             elif cfg.simulator_port != 0:
-                if cfg.simulator_port == 16384 or (cfg.simulator_port - 16384) % 32 == 0:
-                    mumu_instance_number = 0 if cfg.simulator_port == 16384 else (cfg.simulator_port - 16384) // 32
+                if (
+                    cfg.simulator_port == 16384
+                    or (cfg.simulator_port - 16384) % 32 == 0
+                ):
+                    mumu_instance_number = (
+                        0
+                        if cfg.simulator_port == 16384
+                        else (cfg.simulator_port - 16384) // 32
+                    )
                     log.debug(f"使用mumu模拟器实例号为 {mumu_instance_number}")
                 else:
                     log.info("设置的模拟器端口非常用默认端口，使用默认mumu模拟器")
             elif cfg.mumu_instance_number != -1:
                 mumu_instance_number = cfg.mumu_instance_number
             from module.simulator.mumu_control import MumuControl
+
             simulator = MumuControl(instance_number=mumu_instance_number)
         else:
             from module.simulator.simulator_control import SimulatorControl
+
             simulator = SimulatorControl()
     auto.init_input()
     if cfg.simulator:
         if cfg.simulator_type == 0:
             from module.simulator.mumu_control import MumuControl
+
             MumuControl.connection_device.start_game()
         else:
             from module.simulator.simulator_control import SimulatorControl
+
             SimulatorControl.connection_device.start_game()
     else:
         game_process.start_game()
@@ -137,6 +165,115 @@ def init_game():
             sleep(10)
         if cfg.set_windows:
             screen.set_win()
+
+
+def Resonate_with_Ahab():
+    random_number = random.randint(1, 4)
+    playsound(f"assets/audio/This_is_all_your_fault_{random_number}.mp3", block=False)
+
+
+def Daily_task_wrapper(get_reward=None):
+    def wrapper():
+        back_init_menu()
+        make_enkephalin_module()
+        exp_times = cfg.set_EXP_count
+        if get_reward and get_reward == "EXP":
+            exp_times -= 1
+        thread_times = cfg.set_thread_count
+        if get_reward and get_reward == "thread":
+            thread_times -= 1
+        for i in range(exp_times):
+            onetime_EXP_process()
+        for i in range(thread_times):
+            onetime_thread_process()
+
+    return wrapper
+
+
+def Buy_enkephalin():
+    back_init_menu()
+    lunacy_to_enkephalin(times=cfg.set_lunacy_to_enkephalin)
+
+
+def Mirror_task():
+    # 判断执行镜牢任务的次数
+    mir_times = cfg.set_mirror_count
+    if cfg.infinite_dungeons:
+        mir_times = 9999
+    if cfg.save_rewards and cfg.hard_mirror:
+        mir_times = 1
+    finish_times = 0
+    mediator.mirror_signal.emit(0, mir_times)
+    # 开始执行镜牢任务
+    while mir_times > 0:
+        # 检测配置的队伍能否顺利执行
+        useful = False
+        hard = bool(cfg.hard_mirror)
+        teams_be_select = cfg.get_value("teams_be_select")
+        for index in (i for i, t in enumerate(teams_be_select) if t is True):
+            team_setting = cfg.get_value(f"team{index + 1}_setting")
+            if team_setting["fixed_team_use"] is False:
+                useful = True
+                break
+            if team_setting["fixed_team_use_select"] == 1 and hard is False:
+                useful = True
+                break
+            if team_setting["fixed_team_use_select"] == 0 and hard is True:
+                useful = True
+                break
+        if useful is False:
+            break
+
+        teams_order = cfg.teams_order  # 复制一份队伍顺序
+        team_num = teams_order.index(1)  # 获取序号1的队伍在队伍顺序中的位置
+        team_setting = cfg.get_value(
+            f"team{team_num + 1}_setting"
+        )  # 获取序号1的队伍的配置
+        # 如果该队伍固定了用途，且不用途符合当前情况，将序号1的队伍移动到队伍顺序的最后
+        if "fixed_team_use" in team_setting and team_setting["fixed_team_use"]:
+            if (team_setting["fixed_team_use_select"] == 0 and not cfg.hard_mirror) or (
+                team_setting["fixed_team_use_select"] == 1 and cfg.hard_mirror
+            ):
+                for index, value in enumerate(teams_order):
+                    if value == 0:
+                        continue
+                    if teams_order[index] == 1:
+                        teams_order[index] = cfg.teams_be_select_num
+                    elif teams_order[index] != 0:
+                        teams_order[index] -= 1
+                cfg.set_value("teams_order", teams_order)
+                continue
+        # 执行一次镜牢任务，根据执行结果进行处理
+        mirror_result = onetime_mir_process(team_setting, int(team_num + 1))
+        if mirror_result:
+            for index, value in enumerate(teams_order):
+                if value == 0:
+                    continue
+                if teams_order[index] == 1:
+                    teams_order[index] = cfg.teams_be_select_num
+                elif teams_order[index] != 0:
+                    teams_order[index] -= 1
+            cfg.set_value("teams_order", teams_order)
+            mir_times -= 1
+            if cfg.hard_mirror and cfg.auto_hard_mirror:
+                chance = cfg.hard_mirror_chance - 1
+                cfg.set_value("hard_mirror_chance", chance)
+                if chance == 0:
+                    cfg.set_value("hard_mirror", False)
+
+            # 更新进度条
+            finish_times += 1
+            mediator.mirror_signal.emit(finish_times, mir_times)
+            msg = f"已完成 {finish_times} 次镜牢"
+            log.info(msg)
+            if (
+                finish_times == 1 and cfg.re_claim_rewards
+            ):  # 完成第一次镜牢后重新领取奖励
+                to_get_reward()
+
+    mediator.mirror_bar_kill_signal.emit()
+    if cfg.re_claim_rewards and finish_times > 0:
+        to_get_reward()
 
 
 def script_task() -> None | int:
@@ -147,9 +284,9 @@ def script_task() -> None | int:
     # 自动更改语言, 如果不支持则直接退出
     try:
         if cfg.experimental_auto_lang:
-            ret = auto_switch_language_in_game(screen.handle._hWnd)
+            ret = auto_switch_language_in_game(screen.handle.hwnd)
             if ret == AutoSwitchCon.FAILED:
-                log.info(f"自动切换语言失败，使用英语尝试")
+                log.info("自动切换语言失败，使用英语尝试")
                 cfg.set_value("language_in_game", "en")
         else:
             if cfg.language_in_game == "-":
@@ -163,7 +300,9 @@ def script_task() -> None | int:
     if get_game_config_from_registry().get("_renderingScale", -1) == 2:
         log.warning("当前游戏渲染比例为低, 可能会导致识别错误, 建议设置为中或更高")
     if cfg.set_win_size == 720:
-        log.warning("当前游戏分辨率为1280*720, 可能会导致识别错误或卡死, 建议设置为更高分辨率")
+        log.warning(
+            "当前游戏分辨率为1280*720, 可能会导致识别错误或卡死, 建议设置为更高分辨率"
+        )
 
     if cfg.language_in_game == "zh_cn" and pic_path[0] != "zh_cn":
         pic_path.insert(0, "zh_cn")
@@ -173,115 +312,39 @@ def script_task() -> None | int:
         pic_path.insert(0, "en")
 
     if cfg.resonate_with_Ahab:
-        random_number = random.randint(1, 4)
-        playsound(f"assets/audio/This_is_all_your_fault_{random_number}.mp3", block=False)
+        Resonate_with_Ahab()
     # 如果是战斗中，先处理战斗
+
     get_reward = None
     if auto.click_element("battle/turn_assets.png", take_screenshot=True):
         get_reward = battle.fight()
 
+    task_list = []
     # 执行日常刷本任务
     if cfg.daily_task:
-        back_init_menu()
-        make_enkephalin_module()
-        exp_times = cfg.set_EXP_count
-        if get_reward and get_reward == "EXP":
-            exp_times -= 1
-        thread_times = cfg.set_thread_count
-        if get_reward and get_reward == "thread":
-            thread_times -= 1
-        for i in range(exp_times):
-            onetime_EXP_process()
-        for i in range(thread_times):
-            onetime_thread_process()
+        task_list.append(Daily_task_wrapper(get_reward=get_reward))
+
     # 执行奖励领取任务
     if cfg.get_reward:
-        to_get_reward()
+        task_list.append(to_get_reward)
 
     # 执行狂气换饼任务
     if cfg.buy_enkephalin:
-        back_init_menu()
-        lunacy_to_enkephalin(times=cfg.set_lunacy_to_enkephalin)
+        task_list.append(Buy_enkephalin)
 
     # 执行镜牢任务
     if cfg.mirror:
-        # 判断执行镜牢任务的次数
-        mir_times = cfg.set_mirror_count
-        if cfg.infinite_dungeons:
-            mir_times = 9999
-        if cfg.save_rewards and cfg.hard_mirror:
-            mir_times = 1
-        finish_times = 0
-        mediator.mirror_signal.emit(0, mir_times)
-        # 开始执行镜牢任务
-        while mir_times > 0:
-            # 检测配置的队伍能否顺利执行
-            useful = False
-            hard = bool(cfg.hard_mirror)
-            teams_be_select = cfg.get_value("teams_be_select")
-            for index in (i for i, t in enumerate(teams_be_select) if t is True):
-                team_setting = cfg.get_value(f"team{index + 1}_setting")
-                if team_setting["fixed_team_use"] is False:
-                    useful = True
-                    break
-                if team_setting["fixed_team_use_select"] == 1 and hard is False:
-                    useful = True
-                    break
-                if team_setting["fixed_team_use_select"] == 0 and hard is True:
-                    useful = True
-                    break
-            if useful is False:
-                break
+        task_list.append(Mirror_task)
 
-            teams_order = cfg.teams_order  # 复制一份队伍顺序
-            team_num = teams_order.index(1)  # 获取序号1的队伍在队伍顺序中的位置
-            team_setting = cfg.get_value(f"team{team_num + 1}_setting")  # 获取序号1的队伍的配置
-            # 如果该队伍固定了用途，且不用途符合当前情况，将序号1的队伍移动到队伍顺序的最后
-            if "fixed_team_use" in team_setting and team_setting["fixed_team_use"]:
-                if (team_setting["fixed_team_use_select"] == 0 and not cfg.hard_mirror) or (
-                        team_setting["fixed_team_use_select"] == 1 and cfg.hard_mirror):
-                    for index, value in enumerate(teams_order):
-                        if value == 0:
-                            continue
-                        if teams_order[index] == 1:
-                            teams_order[index] = cfg.teams_be_select_num
-                        elif teams_order[index] != 0:
-                            teams_order[index] -= 1
-                    cfg.set_value("teams_order", teams_order)
-                    continue
-            # 执行一次镜牢任务，根据执行结果进行处理
-            mirror_result = onetime_mir_process(team_setting, int(team_num + 1))
-            if mirror_result:
-                for index, value in enumerate(teams_order):
-                    if value == 0:
-                        continue
-                    if teams_order[index] == 1:
-                        teams_order[index] = cfg.teams_be_select_num
-                    elif teams_order[index] != 0:
-                        teams_order[index] -= 1
-                cfg.set_value("teams_order", teams_order)
-                mir_times -= 1
-                if cfg.hard_mirror and cfg.auto_hard_mirror:
-                    chance = cfg.hard_mirror_chance - 1
-                    cfg.set_value("hard_mirror_chance", chance)
-                    if chance == 0:
-                        cfg.set_value("hard_mirror", False)
-
-                # 更新进度条
-                finish_times += 1
-                mediator.mirror_signal.emit(finish_times, mir_times)
-                msg = f"已完成 {finish_times} 次镜牢"
-                log.info(msg)
-
-        mediator.mirror_bar_kill_signal.emit()
-        if cfg.re_claim_rewards:
-            to_get_reward()
+    for task in task_list:
+        task()
 
     if cfg.set_reduce_miscontact and not cfg.simulator:
         screen.reset_win()
     if cfg.simulator:
         if cfg.simulator_type == 0:
             from module.simulator.mumu_control import MumuControl
+
             MumuControl.clean_connect()
 
     log.info("脚本任务已经完成")
@@ -294,10 +357,13 @@ def script_task() -> None | int:
     minutes, seconds = divmod(secends, 60)
     hours, minutes = divmod(minutes, 60)
     run_time = f"{int(hours):02}:{int(minutes):02}:{int(seconds):02}"
-    send_toast("AALC 运行结束", ["所有任务已完成", run_time], template=TemplateToast.NormalTemplate)
+    send_toast(
+        "AALC 运行结束",
+        ["所有任务已完成", run_time],
+        template=TemplateToast.NormalTemplate,
+    )
     if cfg.resonate_with_Ahab:
-        random_number = random.randint(1, 4)
-        playsound(f"assets/audio/This_is_all_your_fault_{random_number}.mp3", block=False)
+        Resonate_with_Ahab()
 
     if platform.system() == "Windows":
         after_completion = cfg.after_completion
@@ -309,8 +375,8 @@ def script_task() -> None | int:
             elif after_completion == 3:
                 os.system("shutdown /s /t 30")
             elif after_completion == 4 or after_completion == 6:
-                _, pid = win32process.GetWindowThreadProcessId(screen.handle._hWnd)
-                ret = os.system(f'taskkill /F /PID {pid}')
+                _, pid = win32process.GetWindowThreadProcessId(screen.handle.hwnd)
+                ret = os.system(f"taskkill /F /PID {pid}")
                 if ret == 0:
                     log.info("成功关闭 Limbus Company")
                 elif ret == 128:
@@ -326,11 +392,10 @@ def script_task() -> None | int:
 
 
 class my_script_task(QThread):
-
     def __init__(self):
         # 初始化，构造函数
         super().__init__()
-        self.exc_traceback = ''
+        self.exc_traceback = ""
         self.mutex = QMutex()
 
     def run(self):
@@ -339,26 +404,25 @@ class my_script_task(QThread):
         try:
             self._run()
         except (
-                ConnectionError,
-                userStopError,
-                unableToFindTeamError,
-                unexpectNumError,
-                cannotOperateGameError,
-                netWorkUnstableError,
-                backMainWinError,
-                withOutGameWinError,
-                notWaitError,
-                withOutPicError,
-                withOutAdminError,
+            ConnectionError,
+            userStopError,
+            unableToFindTeamError,
+            unexpectNumError,
+            cannotOperateGameError,
+            netWorkUnstableError,
+            backMainWinError,
+            withOutGameWinError,
+            notWaitError,
+            withOutPicError,
+            withOutAdminError,
         ) as e:
             self.exception = e
         except Exception as e:
             self.exception = e
             log.error(f"出现错误: {e}")
         finally:
-            if self.exc_traceback != '':
-                self.exc_traceback = ''.join(
-                    format_exception(*exc_info()))
+            if self.exc_traceback != "":
+                self.exc_traceback = "".join(format_exception(*exc_info()))
                 log.error(self.exc_traceback)
             self.mutex.unlock()
 
@@ -376,7 +440,6 @@ class my_script_task(QThread):
             auto.clear_img_cache()
         except Exception as e:
             log.error(f"出现错误: {e}")
-            self.exc_traceback = ''.join(
-                format_exception(*exc_info()))
+            self.exc_traceback = "".join(format_exception(*exc_info()))
             log.error(self.exc_traceback)
             self.mutex.unlock()

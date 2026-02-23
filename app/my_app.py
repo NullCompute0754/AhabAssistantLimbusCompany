@@ -1,19 +1,43 @@
-import datetime
 import os
 import re
 import subprocess
+import sys
 from enum import Enum
 
-from PySide6.QtCore import Qt, QLocale, QTimer
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QStackedWidget, QVBoxLayout, QLabel, QWidget
-from qfluentwidgets import Pivot, setThemeColor, ProgressRing, qconfig
+from PySide6.QtCore import (
+    QEvent,
+    QLocale,
+    Qt,
+    QThread,
+    QTimer,
+)
+from PySide6.QtGui import QAction, QCursor, QIcon
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QStackedWidget,
+    QSystemTrayIcon,
+    QVBoxLayout,
+    QWidget,
+)
+from qfluentwidgets import (
+    ProgressRing,
+    RoundMenu,
+    Theme,
+    isDarkTheme,
+    qconfig,
+    setTheme,
+    setThemeColor,
+)
 from qfluentwidgets.components.widgets.frameless_window import FramelessWindow
 from qframelesswindow import StandardTitleBar
+from qframelesswindow.titlebar.title_bar_buttons import TitleBarButtonState
 
-from app import mediator, AnnouncementStatus
-from app.announcement_board import AnnouncementBoard, Announcement, AnnouncementThread
-from app.card.messagebox_custom import MessageBoxWarning, MessageBoxConfirm
+from app import AnnouncementStatus, mediator
+from app.announcement_board import AnnouncementBoard, AnnouncementThread
+from app.card.messagebox_custom import MessageBoxConfirm, MessageBoxWarning
+from app.custom_pivot import FullWidthPivot
 from app.farming_interface import FarmingInterface
 from app.language_manager import LanguageManager
 from app.page_card import MarkdownViewer
@@ -21,13 +45,13 @@ from app.setting_interface import SettingInterface
 from app.team_setting_card import TeamSettingCard
 from app.tools_interface import ToolsInterface
 from module.config import cfg
-from module.game_and_screen import screen
+from module.font_manager import font_manager
 from module.logger import log
 from module.update.check_update import check_update
 
 
 class Language(Enum):
-    """ Language enumeration """
+    """Language enumeration"""
 
     CHINESE_SIMPLIFIED = QLocale(QLocale.Language.Chinese, QLocale.Country.China)
     CHINESE_TRADITIONAL = QLocale(QLocale.Language.Chinese, QLocale.Country.HongKong)
@@ -35,43 +59,44 @@ class Language(Enum):
     AUTO = QLocale()
 
 
+from app.common.ui_config import (
+    apply_font_config,
+    get_main_window_style,
+    get_title_bar_style,
+)
+from app.widget.dev_watermark import DevWatermark
+
+
+# 自定义托盘菜单，处理鼠标在外部释放时关闭菜单
+class TrayRoundMenu(RoundMenu):
+    def mouseReleaseEvent(self, e):
+        if not self.rect().contains(e.pos()):
+            self.close()
+        else:
+            super().mouseReleaseEvent(e)
+
+
 # 使用无框窗口
 class MainWindow(FramelessWindow):
     def __init__(self, argv: list[str]):
         super().__init__()
 
-        font_families = [
-            "Segoe UI",  # Windows 现代UI字体
-            "Microsoft YaHei",  # 微软雅黑
-            "微软雅黑",  # 微软雅黑中文名
-            "Noto Sans CJK SC",  # 跨平台中文字体
-            "sans-serif",  # 最后回退到无衬线字体
-            "SansSerif",  # 无衬线字体另一个名称
-            "SimSun",  # 宋体
-        ]
-        qconfig.fontFamilies.value = font_families
+        # 应用全局字体配置
+        apply_font_config()
 
-        title_bar = StandardTitleBar(self)
-        title_bar.titleLabel.setStyleSheet("""
-            QLabel{
-                background: transparent;
-                font-family: "Segoe UI", "Microsoft YaHei", "微软雅黑", "PingFang SC", "Hiragino Sans GB", sans-serif, "SimSun";
-                font-size: 13px;
-                padding: 0 4px
-            }
-        """)
-
-        # 设置标准标题栏，如果不设置则无法展示标题
-        self.setTitleBar(title_bar)
-        self.setWindowIcon(QIcon('./assets/logo/my_icon_256X256.ico'))
-        self.setWindowTitle(f"Ahab Assistant Limbus Company -  {cfg.version}")
+        self.setTitleBar(StandardTitleBar(self))
+        self.setWindowIcon(QIcon("./assets/logo/my_icon_256X256.ico"))
+        self.setWindowTitle(f"Ahab Assistant Limbus Company - {cfg.version}")
         self.setObjectName("MainWindow")
         setThemeColor("#9c080b")
-        # self.hBoxLayout =QHBoxLayout(self)
-        # self.test_interface = TestInterface(self)
-        # self.hBoxLayout.setContentsMargins(0,0,0,0)
-        # self.hBoxLayout.addWidget(self.test_interface)
         LanguageManager().register_component(self)
+
+        # Apply theme
+        setTheme(getattr(Theme, cfg.get_value("theme_mode", "AUTO"), Theme.AUTO))
+
+        # 监听主题变化
+        qconfig.themeChanged.connect(self._apply_theme_styles)
+        self._apply_theme_styles()
 
         # 禁用最大化
         self.titleBar.maxBtn.setHidden(True)
@@ -79,40 +104,44 @@ class MainWindow(FramelessWindow):
         self.titleBar.setDoubleClickEnabled(False)
         self.setResizeEnabled(False)
 
+        # 进度环（用于显示下载/更新进度）
         self.progress_ring = ProgressRing(self)
         self.progress_ring.hide()
 
         self.resize(1080, 600)
-        screen = QApplication.primaryScreen()
-        geometry = screen.availableGeometry() if screen else self.geometry()
-        w, h = geometry.width(), geometry.height()
-        self.move(w // 2 - self.width() // 2, h // 2 - self.height() // 2)
-
-        self.pivot = Pivot()
-        self.stackedWidget = QStackedWidget()
-        self.vBoxLayout = QVBoxLayout(self)
-        self.HBoxLayout = QHBoxLayout()
-        # self.stackedWidget.setStyleSheet("border: 1px solid black;")
-        self.setStyleSheet("""
-                            MainWindow {    
-                                background: #fdfdfd;        /* 背景色（可选） */
-                            }
-                        """)
-
-        self.farming_interface = FarmingInterface(self)
-        if cfg.language_in_program == "zh_cn":
-            self.help_interface = MarkdownViewer("./assets/doc/zh/How_to_use.md")
+        # 恢复窗口位置
+        saved_x = cfg.get_value("window_position_x", None)
+        saved_y = cfg.get_value("window_position_y", None)
+        if saved_x is not None and saved_y is not None:
+            self.move(saved_x, saved_y)
         else:
-            self.help_interface = MarkdownViewer("./assets/doc/en/How_to_use_EN.md")
+            # 默认居中
+            screen = QApplication.primaryScreen()
+            geometry = screen.availableGeometry() if screen else self.geometry()
+            w, h = geometry.width(), geometry.height()
+            self.move(w // 2 - self.width() // 2, h // 2 - self.height() // 2)
+
+        self.pivot = FullWidthPivot()  # 顶部 Tab 导航栏
+        self.stackedWidget = QStackedWidget()  # 页面容器（一次只显示一个页面）
+        self.vBoxLayout = QVBoxLayout(self)  # 主布局（垂直）
+        self.HBoxLayout = QHBoxLayout()  # 水平布局
+        # self.stackedWidget.setStyleSheet("border: 1px solid black;")
+
+        # 创建子界面
+        self.farming_interface = FarmingInterface(self)
         self.tools_interface = ToolsInterface(self)
         self.setting_interface = SettingInterface(self)
         # self.team_setting = TeamSettingCard(self)
 
-        # add items to pivot
-        self.addSubInterface(self.farming_interface, 'farming_interface', '一键长草')
-        self.addSubInterface(self.help_interface, 'help_interface', '帮助')
-        self.addSubInterface(self.tools_interface, 'tools_interface', '小工具')
-        self.addSubInterface(self.setting_interface, 'setting_interface', '设置')
+        # 向 pivot 添加子界面
+        self.addSubInterface(self.farming_interface, "farming_interface", "一键长草")
+        if cfg.language_in_program == "zh_cn":
+            self.help_interface = MarkdownViewer("./assets/doc/zh/How_to_use.md")
+        else:
+            self.help_interface = MarkdownViewer("./assets/doc/en/How_to_use_EN.md")
+        self.addSubInterface(self.help_interface, "help_interface", "帮助")
+        self.addSubInterface(self.tools_interface, "tools_interface", "小工具")
+        self.addSubInterface(self.setting_interface, "setting_interface", "设置")
         # self.addSubInterface(self.team_setting, 'team_setting', '队伍设置')
 
         self.HBoxLayout.addWidget(self.pivot)
@@ -122,15 +151,19 @@ class MainWindow(FramelessWindow):
         self.vBoxLayout.setContentsMargins(30, 20, 30, 0)
         self.pivot.setMaximumHeight(50)
 
-        self.stackedWidget.setCurrentWidget(self.farming_interface)
-        self.pivot.setCurrentItem(self.farming_interface.objectName())
+        # Tab 切换逻辑：点击 Tab 时切换对应页面
         self.pivot.currentItemChanged.connect(
-            lambda k: self.stackedWidget.setCurrentWidget(self.findChild(QWidget, k)))
+            lambda k: self.stackedWidget.setCurrentWidget(self.findChild(QWidget, k))
+        )
+        self.pivot.setCurrentItem(self.farming_interface.objectName())  # 设置默认Tab
 
-        # self.stackedWidget.setStyleSheet("background-color: white;")
-
-        # 将标题栏置顶
+        # 標題置頂
         self.titleBar.raise_()
+        # Dev Watermark
+        if os.environ.get("AALC_DEV_MODE") == "1" or not getattr(sys, "frozen", False):
+            self.dev_watermark = DevWatermark(self)
+            self.dev_watermark.move(0, 0)
+            self.dev_watermark.raise_()
 
         self.connect_mediator()
 
@@ -139,7 +172,7 @@ class MainWindow(FramelessWindow):
         self.check_mirror_setting()
 
         # 开发模式下不检查更新
-        if os.environ.get('AALC_DEV_MODE') != '1':
+        if os.environ.get("AALC_DEV_MODE") != "1" and getattr(sys, "frozen", False):
             check_update(self, flag=True)
 
         self.set_ring()
@@ -148,9 +181,77 @@ class MainWindow(FramelessWindow):
 
         self.command_start(argv)
 
+        self.init_system_tray()
+
+    def init_system_tray(self):
+        self.tray_menu = None
+        self.tray_icon = QSystemTrayIcon(self)
+        self.tray_icon.setIcon(QIcon("./assets/logo/my_icon_256X256.ico"))
+        self.tray_icon.activated.connect(self.on_tray_icon_activated)
+        self.tray_icon.show()
+
+    def restore_window(self):
+        """Restore window from minimized/hidden state and reset title bar button states"""
+        # 避免最小化按钮处于focus状态
+        for btn in [self.titleBar.minBtn, self.titleBar.closeBtn, self.titleBar.maxBtn]:
+            btn.setState(TitleBarButtonState.NORMAL)
+
+        # 隐藏从托盘恢复时短暂显示的白色窗口
+        if not self.isVisible():
+            self.setWindowOpacity(0)
+            self.showNormal()
+            QTimer.singleShot(0, lambda: self.setWindowOpacity(1))
+        else:
+            self.showNormal()
+
+        self.raise_()
+        self.activateWindow()
+
+    def on_tray_icon_activated(self, reason):
+        if (
+            reason == QSystemTrayIcon.ActivationReason.Trigger
+            or reason == QSystemTrayIcon.ActivationReason.DoubleClick
+        ):
+            if self.tray_menu:
+                self.tray_menu.close()
+                self.tray_menu = None
+            self.restore_window()
+
+        elif reason == QSystemTrayIcon.ActivationReason.Context:
+            if self.tray_menu:
+                self.tray_menu.close()
+
+            self.tray_menu = TrayRoundMenu(parent=self)
+
+            show_action = QAction(self.tr("打开主窗口"), self)
+            show_action.triggered.connect(self.restore_window)
+            quit_action = QAction(self.tr("退出"), self)
+            quit_action.triggered.connect(self.on_tray_quit)
+
+            self.tray_menu.addAction(show_action)
+            self.tray_menu.addAction(quit_action)
+
+            # 菜单位置
+            self.tray_menu.adjustSize()
+            pos = QCursor.pos()
+            pos.setY(pos.y() - self.tray_menu.sizeHint().height() - 25)
+            pos.setX(pos.x() + 5)
+
+            self.activateWindow()
+            self.tray_menu.exec(pos)
+            self.tray_menu = None
+
+    def on_tray_quit(self):
+        """托盘退出入口，统一走 close() 让 closeEvent() 处理确认与收尾"""
+        # close() 对隐藏窗口不生效，需先确保窗口可见
+        if not self.isVisible():
+            self.restore_window()
+        self.close()
+
     def command_start(self, argv: list[str]):
         """通过命令行参数控制程序启动行为"""
         # 初始化控制符
+        log.debug(f"接收到命令行参数: {argv}")
         skip_arg_times = 0
         start_flag = False
         exit_flag = False
@@ -182,36 +283,95 @@ class MainWindow(FramelessWindow):
                 except (IndexError, ValueError):
                     # 由于输入值为可选, 所以在强制int失败或缺少时将跳过参数数值重置为0
                     skip_arg_times = 0
-                    log.info('命令行参数 --exit 后缺少退出类型，默认为5, 即退出AALC')
+                    log.info("命令行参数 --exit 后缺少退出类型，默认为5, 即退出AALC")
                 except Exception as e:
                     exit_type = 0
                     skip_arg_times = 0
-                    log.error(f'命令行参数 --exit 未知错误: {e}')
+                    log.error(f"命令行参数 --exit 未知错误: {e}")
                 continue
 
         # 最终执行操作
         if exit_flag:
-            self.farming_interface.interface_left.then_combobox.combo_box.setCurrentIndex(exit_type)
+            self.farming_interface.interface_left.then_combobox.combo_box.setCurrentIndex(
+                exit_type
+            )
 
         if start_flag:
+            log.info("开始通过命令行参数启动程序")
             QTimer.singleShot(3000, mediator.finished_signal.emit)
 
+    def _apply_theme_styles(self):
+        is_dark = isDarkTheme()
+        mainWindow_style = get_main_window_style(is_dark)
+        titleBar_style = get_title_bar_style(is_dark)
+
+        self.setStyleSheet(
+            f"MainWindow {{ background-color: {mainWindow_style['bg_color']}; }}"
+        )
+        self.titleBar.titleLabel.setStyleSheet(
+            f"QLabel {{ background: transparent; font-size: 13px; padding: 0 4px; color: {titleBar_style['text_color']}; }}"
+        )
+        for btn in [self.titleBar.minBtn, self.titleBar.maxBtn, self.titleBar.closeBtn]:
+            btn.setNormalColor(titleBar_style["btn_color"])
+            btn.setHoverColor(titleBar_style["btn_color"])
+            btn.setPressedColor(titleBar_style["btn_color"])
+        if not is_dark:
+            self.titleBar.closeBtn.setHoverColor(Qt.white)
+
     def closeEvent(self, e):
+        # 保存窗口位置
+        cfg.set_value("window_position_x", self.x())
+        cfg.set_value("window_position_y", self.y())
+
         if (
-                self.farming_interface.interface_left.my_script is not None
-                and self.farming_interface.interface_left.my_script.isRunning()
+            self.farming_interface.interface_left.my_script is not None
+            and self.farming_interface.interface_left.my_script.isRunning()
         ):
+            # 确保窗口可见，以便正确显示确认对话框
+            if not self.isVisible():
+                self.showNormal()
+                self.raise_()
+                self.activateWindow()
+
             message_box = MessageBoxConfirm(
                 self.tr("有正在进行的任务"),
                 self.tr("脚本正在运行中，确定要退出程序吗？"),
-                self.window()
+                self.window(),
             )
             if message_box.exec():
                 self.farming_interface.interface_left.my_script.terminate()
             else:
                 e.ignore()
                 return
+
+        if self.tools_interface.tools:
+            message_box = MessageBoxConfirm(
+                self.tr("有正在运行的工具"),
+                self.tr("有工具正在运行中，确定要退出程序吗？"),
+                self.window(),
+            )
+            if message_box.exec():
+                for tool in self.tools_interface.tools.values():
+                    if isinstance(tool.w, QWidget):
+                        tool.w.close()
+                    elif isinstance(tool.w, QThread):
+                        tool.w.terminate()
+            else:
+                e.ignore()
+                return
         return super().closeEvent(e)
+
+    def changeEvent(self, event):
+        # 监听窗口状态改变事件
+        if event.type() == QEvent.WindowStateChange:
+            # 如果窗口被最小化
+            if self.windowState() & Qt.WindowMinimized:
+                # 检查是否启用了“最小化到托盘”选项
+                if cfg.get_value("minimize_to_tray", False):
+                    # 为了确保最小化到托盘的效果，延迟调用 hide()
+                    QTimer.singleShot(0, self.hide)
+                    self.tray_icon.show()
+        super().changeEvent(event)
 
     def addSubInterface(self, widget: QLabel, objectName, text):
         widget.setObjectName(objectName)
@@ -221,7 +381,7 @@ class MainWindow(FramelessWindow):
 
     def add_and_switch_to_page(self, target: str):
         try:
-            num = int(re.search(r'team(\d+)_setting', target).group(1))
+            num = int(re.search(r"team(\d+)_setting", target).group(1))
             if "team_setting" in list(self.pivot.items.keys()):
                 list(self.pivot.items.values())[-1].click()
                 message = self.tr("存在未保存的队伍设置")
@@ -229,7 +389,9 @@ class MainWindow(FramelessWindow):
                 self.pivot.setCurrentItem("team_setting")
             else:
                 """切换页面（带越界保护）"""
-                self.addSubInterface(TeamSettingCard(num), 'team_setting', self.tr("队伍设置"))
+                self.addSubInterface(
+                    TeamSettingCard(num), "team_setting", self.tr("队伍设置")
+                )
                 QTimer.singleShot(0, lambda: self.pivot.setCurrentItem("team_setting"))
         except Exception as e:
             log.error(f"【异常】switch_to_page 出错：{type(e).__name__}:{e}")
@@ -239,36 +401,38 @@ class MainWindow(FramelessWindow):
             list(self.pivot.items.values())[0].click()
             page = self.findChild(TeamSettingCard, "team_setting")
 
+            # 断开信号连接
+            page.disconnect_mediator()
+
+            # 注销翻译组件
             LanguageManager().unregister_component(page)
             LanguageManager().unregister_component(page.customize_settings_module)
+            LanguageManager().unregister_component(page.customize_info_module)
 
             self.stackedWidget.removeWidget(page)
             page.setParent(None)
             page.deleteLater()
-            page = None
+            del page
             self.pivot.removeWidget("team_setting")
+            font_manager.unload_font("./assets/app/fonts/ChineseFont.ttf")
         except Exception as e:
             log.error(f"delete_team 出错：{e}")
 
     def show_save_warning(self):
         MessageBoxWarning(
-            self.tr('设置未保存'),
-            self.tr('存在未保存的设置，请执行保存或取消操作'),
-            self
+            self.tr("设置未保存"),
+            self.tr("存在未保存的设置，请执行保存或取消操作"),
+            self,
         ).exec()
 
     def show_warning(self, warning: str):
-        MessageBoxWarning(
-            self.tr('警告！'),
-            warning,
-            self
-        ).exec()
+        MessageBoxWarning(self.tr("警告！"), warning, self).exec()
 
     def show_tasks_warning(self):
         MessageBoxWarning(
-            self.tr('任务设置出错'),
-            self.tr('未设置任何任务，请勾选主页面左边的选项框需要执行的任务'),
-            self
+            self.tr("任务设置出错"),
+            self.tr("未设置任何任务，请勾选主页面左边的选项框需要执行的任务"),
+            self,
         ).exec()
 
     def connect_mediator(self):
@@ -296,7 +460,9 @@ class MainWindow(FramelessWindow):
                 return
             config_team_setting = cfg.get_value(f"team{team_num}_setting")
             import copy
+
             from app import team_setting_template
+
             team_setting = copy.deepcopy(team_setting_template)
             # 用配置中的值覆盖模板的同名key（仅处理模板中存在的key）
             for key, value in config_team_setting.items():
@@ -316,14 +482,14 @@ class MainWindow(FramelessWindow):
 
     def download_and_install(self, file_name):
         messages_box = MessageBoxConfirm(
-            self.tr("更新提醒"),
-            self.tr("下载已经完成，是否开始更新"),
-            self.window()
+            self.tr("更新提醒"), self.tr("下载已经完成，是否开始更新"), self.window()
         )
         if messages_box.exec():
             source_file = os.path.abspath("./AALC Updater.exe")
             assert_name = file_name
-            subprocess.Popen([source_file, assert_name], creationflags=subprocess.DETACHED_PROCESS)
+            subprocess.Popen(
+                [source_file, assert_name], creationflags=subprocess.DETACHED_PROCESS
+            )
 
     def retranslateUi(self):
         self.pivot.setItemText("farming_interface", self.tr("一键长草"))
@@ -335,7 +501,6 @@ class MainWindow(FramelessWindow):
             self.pivot.setItemText("team_setting", self.tr("队伍设置"))
 
     def show_announcement_board(self):
-
         def handler_update(status):
             """
             公告处理函数，根据不同的公告状态执行不同的操作。
@@ -346,7 +511,7 @@ class MainWindow(FramelessWindow):
                 messages_box = AnnouncementBoard(
                     self.announcement_thread.announcement,
                     self.announcement_thread.announcement_time,
-                    self.window()
+                    self.window(),
                 )
                 messages_box.show()
                 messages_box.setDefault(0)

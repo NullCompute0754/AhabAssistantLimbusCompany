@@ -1,36 +1,56 @@
-import os
 import sys
 
-from PySide6.QtCore import Qt, QFile, QTimer
-from PySide6.QtWidgets import QApplication, QTextEdit
 from pynput import keyboard
-from qfluentwidgets import TextEdit, TransparentToolButton
-from qfluentwidgets.window.stacked_widget import StackedWidget
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextCursor
+from PySide6.QtWidgets import QApplication, QTextEdit
+from qfluentwidgets import (
+    PopUpAniStackedWidget,
+    TextEdit,
+    TransparentToolButton,
+    setCustomStyleSheet,
+)
 
 from app.base_combination import *
 from app.base_tools import *
+from app.common.ui_config import get_log_text_edit_qss
 from app.language_manager import LanguageManager
 from app.page_card import (
-    PageSetWindows,
     PageDailyTask,
-    PageLunacyToEnkephalin,
     PageGetPrize,
+    PageLunacyToEnkephalin,
     PageMirror,
+    PageSetWindows,
 )
 from app.team_setting_card import TeamSettingCard
 from module.automation import auto
 from module.game_and_screen import screen
-from module.logger import log
-from module.ocr import ocr
+from module.logger import log, ui_log_dispatcher
 from tasks.base.script_task_scheme import my_script_task
 from utils.utils import check_hard_mirror_time
+
+
+class ThenComboBox(BaseComboBox):
+    """添加右键永久保存, 不泛用"""
+
+    def __init__(self, config_name, combo_box_width=None, parent=None):
+        super().__init__(
+            config_name, combo_box_width, tool_tip_delay=600, parent=parent
+        )
+
+    def on_change(self, index):
+        if cfg.get_value(self.config_name) is not None:
+            cfg.unsaved_set_value("keep_after_completion", self.combo_box.right_clicked)
+            cfg.set_value(self.config_name, list(self.items.items())[index][1])
+        else:
+            data_dict = {self.config_name: list(self.items.items())[index][1]}
+            self.send_switch_signal(data_dict)
 
 
 class FarmingInterface(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent=parent)
-
-        self.setObjectName("settingInterface")
+        # objectName 由 addSubInterface 设置，这里不需要设置
         self.hbox_layout = QHBoxLayout(self)
         self.hbox_layout_left = QVBoxLayout()
         self.hbox_layout_center = QVBoxLayout()
@@ -60,6 +80,7 @@ class FarmingInterface(QWidget):
 
     def _listener_stop(self):
         self.listener.stop()
+
     def _listener_start(self):
         try:
             self.listener = keyboard.GlobalHotKeys(
@@ -79,6 +100,7 @@ class FarmingInterface(QWidget):
     def my_pause_and_resume(self):
         auto.set_pause()
 
+
 class FarmingInterfaceLeft(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent=parent)
@@ -86,6 +108,7 @@ class FarmingInterfaceLeft(QWidget):
         self.setObjectName("FarmingInterfaceLeft")
 
         self.my_script = None
+        self.then_info_bar = None
 
         self.__init_widget()
         self.__init_card()
@@ -102,8 +125,6 @@ class FarmingInterfaceLeft(QWidget):
         self.setting_options.setSpacing(10)
 
         self.setting_box = BaseSettingLayout()
-        # self.setting_box.setFrameShape(QFrame.StyledPanel)  # 带阴影的边框
-        # self.setting_box.setLineWidth(1)
         self.setting_box.setLayout(self.setting_layout)
 
     def __init_card(self):
@@ -161,9 +182,18 @@ class FarmingInterfaceLeft(QWidget):
 
         self.then = BaseLabel(QT_TRANSLATE_NOOP("BaseLabel", "之后"))
 
-        self.then_combobox = BaseComboBox("after_completion")
+        self.then_combobox = ThenComboBox("after_completion")
+        self.then_combobox.setToolTip(
+            QT_TRANSLATE_NOOP(
+                "ThenComboBox", "选择脚本结束后的操作，右键点击并更改选项可永久保存"
+            )
+        )
         self.then_combobox.add_items(set_after_completion_options)
-        self.then_combobox.set_options(0)
+        self.then_combobox.combo_box.RightClicked.connect(
+            self.then_combobox_right_clicked
+        )
+        if cfg.keep_after_completion is False:
+            self.then_combobox.set_options(0)
         self.link_start_button = NormalTextButton("Link Start!", "link_start", 0)
         self.link_start_button.clicked.connect(self.start_and_stop_tasks)
         self.link_start_button.button.setMinimumSize(130, 70)
@@ -306,6 +336,7 @@ class FarmingInterfaceLeft(QWidget):
             else:
                 if cfg.simulator_type == 0:
                     from module.simulator.mumu_control import MumuControl
+
                     while True:
                         try:
                             MumuControl.clean_connect()
@@ -314,6 +345,7 @@ class FarmingInterfaceLeft(QWidget):
                             continue
                 else:
                     from module.simulator.simulator_control import SimulatorControl
+
                     while True:
                         try:
                             SimulatorControl.clean_connect()
@@ -335,7 +367,17 @@ class FarmingInterfaceLeft(QWidget):
             if child.objectName() == "link_start":
                 continue
             # 检查是否为目标控件类型
-            if isinstance(child, (ToSettingButton, CheckBox, PushButton, ComboBox, SpinBox, TransparentToolButton)):
+            if isinstance(
+                child,
+                (
+                    ToSettingButton,
+                    CheckBox,
+                    PushButton,
+                    ComboBox,
+                    SpinBox,
+                    TransparentToolButton,
+                ),
+            ):
                 child.setEnabled(False)
             else:
                 # 递归处理子部件的子部件（如布局中的嵌套控件）
@@ -349,17 +391,43 @@ class FarmingInterfaceLeft(QWidget):
             if child.objectName() == "set_windows":
                 continue
             # 检查是否为目标控件类型
-            if isinstance(child, (ToSettingButton, CheckBox, PushButton, ComboBox, SpinBox, TransparentToolButton)):
+            if isinstance(
+                child,
+                (
+                    ToSettingButton,
+                    CheckBox,
+                    PushButton,
+                    ComboBox,
+                    SpinBox,
+                    TransparentToolButton,
+                ),
+            ):
                 child.setEnabled(True)
             else:
                 # 递归处理子部件的子部件（如布局中的嵌套控件）
                 self._enable_setting(child)
 
+    def then_combobox_right_clicked(self):
+        if self.then_info_bar is not None:
+            return
+        self.then_info_bar = BaseInfoBar.info(
+            title=self.tr("当前选择后会永久保存"),
+            content="",
+            orient=Qt.Horizontal,
+            isClosable=True,
+            position=InfoBarPosition.BOTTOM_LEFT,
+            duration=1500,
+            parent=self.window(),
+        )
+        self.then_info_bar.destroyed.connect(
+            lambda: setattr(self, "then_info_bar", None)
+        )
+
     def create_and_start_script(self):
         try:
-            msg = f"开始进行所有任务"
+            msg = "开始进行所有任务"
             log.info(msg)
-            mediator.scroll_log_show.emit("clear")
+            ui_log_dispatcher.clear()
             # 启动脚本线程
             self.my_script = my_script_task()
             # 设置脚本线程为守护(当程序被关闭，一起停止)
@@ -416,7 +484,7 @@ class FarmingInterfaceCenter(QWidget):
         # self.setting_box = CardWidget()
         self.vbox = QVBoxLayout(self)
 
-        self.setting_page = StackedWidget(self)
+        self.setting_page = PopUpAniStackedWidget(self)
 
     def __init_card(self):
         self.set_windows = PageSetWindows(self)
@@ -444,7 +512,9 @@ class FarmingInterfaceCenter(QWidget):
         try:
             """切换页面（带越界保护）"""
             page_index = page_name_and_index[target]
-            self.setting_page.setCurrentIndex(page_index)
+            self.setting_page.setCurrentIndex(
+                page_index
+            )  # 当调用 setCurrentIndex 时，StackedWidget 会自动播放过渡动画
             cfg.set_value("default_page", page_index)
         except Exception as e:
             log.error(f"【异常】switch_to_page 出错：{type(e).__name__}:{e}")
@@ -468,13 +538,10 @@ class FarmingInterfaceRight(QWidget):
         self.__init_widget()
         self.__init_card()
         self.__init_layout()
-        self.last_position = 0
 
-        self.timer = QTimer()
-        self.timer.timeout.connect(lambda option=0: self.set_log(option))
-        self.timer.start(1000)  # 每秒更新一次
-
-        self.connect_mediator()
+        self._apply_theme_style()
+        self._connect_log_stream()
+        self._bootstrap_log_history()
 
     def __init_widget(self):
         self.main_layout = QVBoxLayout(self)
@@ -484,91 +551,38 @@ class FarmingInterfaceRight(QWidget):
         self.scroll_log_edit.setAutoFormatting(QTextEdit.AutoFormattingFlag.AutoAll)
         self.scroll_log_edit.setReadOnly(True)
 
+    def _apply_theme_style(self):
+        light, dark = get_log_text_edit_qss()
+        setCustomStyleSheet(self.scroll_log_edit, light, dark)
+        self.scroll_log_edit.layer.hide()  # 隐藏指示线
+
     def __init_layout(self):
         self.main_layout.addWidget(self.scroll_log_edit)
 
-    def set_scroll_log(self, target: str):
-        if target == "clear":
-            self.scroll_log_edit.clear()
-            self.set_log(option=1)
-            self.last_position = 0
+    def _connect_log_stream(self):
+        ui_log_dispatcher.new_lines.connect(self._handle_new_lines)
+        ui_log_dispatcher.cleared.connect(self._handle_log_cleared)
 
-    def load_log_text(self):
-        log_path = "./logs/user.log"
-        MAX_SIZE_BYTES = 500 * 1024
+    def _bootstrap_log_history(self):
+        history = ui_log_dispatcher.snapshot()
+        if history:
+            self._append_lines(history, force_scroll=True)
 
-        if not os.path.exists(log_path):
+    def _handle_new_lines(self, lines: list[str]):
+        self._append_lines(lines)
+
+    def _append_lines(self, lines: list[str], force_scroll: bool = False):
+        if not lines:
             return
-        else:
-            file_size_bytes = os.path.getsize(log_path)
-            if file_size_bytes > MAX_SIZE_BYTES:
-                os.remove(log_path)
-                log.info("日志文件大小超过500KB，为防止加载过久或卡死，已删除")
-        file = QFile(log_path)
-        if not file.exists():
-            return
-        if not file.open(QFile.ReadOnly):
-            return
+        scrollbar = self.scroll_log_edit.verticalScrollBar()
+        at_bottom = scrollbar.value() == scrollbar.maximum()
+        for line in lines:
+            self.scroll_log_edit.append(line)
+        if force_scroll or at_bottom:
+            self.scroll_log_edit.moveCursor(QTextCursor.End)
 
-        if not hasattr(self, "last_position"):
-            self.last_position = 0
-
-        # 跳到上次读取位置
-        file.seek(self.last_position)
-        raw = file.readAll()  # QByteArray
-        self.last_position = file.pos()
-        file.close()
-
-        if not raw:
-            return
-
-        try:
-            new_content = bytes(raw).decode("utf-8", errors="replace")
-        except Exception:
-            new_content = str(raw)
-
-            # 追加内容
-        if new_content:
-            at_bottom = (
-                self.scroll_log_edit.verticalScrollBar().value()
-                == self.scroll_log_edit.verticalScrollBar().maximum()
-            )
-            # 按行追加，避免 QTextEdit.append 在多段文本中额外插入空行
-            for line in new_content.splitlines():
-                self.scroll_log_edit.append(line)
-            if at_bottom:
-                self.scroll_log_edit.moveCursor(self.scroll_log_edit.textCursor().End)
-
-    def clear_all_log(self):
-        file = QFile("./logs/user.log")
-        if not file.open(QFile.WriteOnly | QFile.Text):
-            self.scroll_log_edit.append("无法打开文件")
-            return
-
-        # 清空文件内容
-        file.write(b"")
-
-        # 关闭文件
-        file.close()
-        # 重新加载文件内容到 QTextEdit
-        self.load_log_text()
-
-    def set_log(self, option=0):
-        if option == 0:
-            try:
-                self.load_log_text()
-            except:
-                pass
-
-        else:
-            try:
-                self.clear_all_log()
-            except:
-                pass
-
-    def connect_mediator(self):
-        # 连接所有可能信号
-        mediator.scroll_log_show.connect(self.set_scroll_log)
+    def _handle_log_cleared(self):
+        self.scroll_log_edit.clear()
 
 
 if __name__ == "__main__":

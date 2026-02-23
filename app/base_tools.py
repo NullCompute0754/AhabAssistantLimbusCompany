@@ -1,15 +1,38 @@
 from typing import Union
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QIcon, QFont, QAction
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QSizePolicy, QWidget, QGridLayout
+from PySide6.QtGui import QFont, QIcon
+from PySide6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+from qfluentwidgets import (
+    Action,
+    BodyLabel,
+    CheckBox,
+    ComboBox,
+    DoubleSpinBox,
+    FluentIconBase,
+    PushButton,
+    RoundMenu,
+    SpinBox,
+    SplitToolButton,
+    ToggleToolButton,
+    ToolButton,
+    ToolTipFilter,
+    ToolTipPosition,
+    isDarkTheme,
+    qconfig,
+)
 from qfluentwidgets import FluentIcon as FIF
-from qfluentwidgets import FluentIconBase, CheckBox, ToggleToolButton, ToolButton, PushButton, \
-    BodyLabel, ComboBox, DoubleSpinBox, SpinBox, RoundMenu, SplitToolButton, ToolTipFilter, \
-    ToolTipPosition
 from qfluentwidgets.components.settings.setting_card import SettingIconWidget
 
 from app import *
+from app.common.ui_config import get_setting_layout_style
 from module.config import cfg
 
 
@@ -36,16 +59,22 @@ class BaseSettingLayout(QFrame):
             self.BoxLayout = QVBoxLayout(self)
             self.BoxLayout.setContentsMargins(0, 0, 0, 0)
 
-        self.setStyleSheet("""
-                    BaseSettingLayout {
-                        border: 2px solid #E0E0E0;  /* 边框颜色 */
-                        border-radius: 5px;         /* 圆角 */
-                        padding: 10px;              /* 内边距 */
-                    }
-                    BaseSettingLayout:hover {
-                        border-color: #D2D2D2;  /* 悬停时边框突出显示 */
-                    }
-                """)
+        # 监听主题变化
+        self._apply_theme_style()
+        qconfig.themeChanged.connect(self._apply_theme_style)
+
+    def _apply_theme_style(self):
+        style = get_setting_layout_style(isDarkTheme())
+        self.setStyleSheet(
+            f"""
+            BaseSettingLayout {{
+                border: {style["border"]}; /* 边框 */
+                border-radius: 5px; /* 圆角 */
+                padding: 10px;   /* 内边距 */
+                background-color: transparent; /* 背景透明 */
+            }}
+        """
+        )
 
     def add(self, tool):
         if isinstance(tool, QWidget):
@@ -57,8 +86,8 @@ class BaseSettingLayout(QFrame):
         elif isinstance(tool, QGridLayout):
             self.BoxLayout.addLayout(tool)
 
-class RightClickCheckBox(CheckBox):
 
+class RightClickCheckBox(CheckBox):
     right_clicked = False
 
     def mousePressEvent(self, e):
@@ -66,7 +95,7 @@ class RightClickCheckBox(CheckBox):
             self.right_clicked = True
 
         return super().mousePressEvent(e)
-    
+
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.RightButton:
             self.setChecked(not self.isChecked())
@@ -74,10 +103,18 @@ class RightClickCheckBox(CheckBox):
         return super().mouseReleaseEvent(e)
 
 
-
 class BaseCheckBox(BaseLayout):
-    def __init__(self, config_name, icon: Union[str, QIcon, FluentIconBase, None], title, parent=None, center=True,
-                 icon_size=16, tips=None, temporary=False):
+    def __init__(
+        self,
+        config_name,
+        icon: Union[str, QIcon, FluentIconBase, None],
+        title,
+        parent=None,
+        center=True,
+        icon_size=16,
+        tips=None,
+        temporary=False,
+    ):
         super().__init__(parent=parent)
         self.config_name = config_name
         self.setObjectName(config_name)
@@ -92,7 +129,11 @@ class BaseCheckBox(BaseLayout):
         self.check_box_title = title
         self.tips = tips
         self.check_box = RightClickCheckBox(title, self)
-        self.check_box.installEventFilter(ToolTipFilter(self.check_box, showDelay=0, position=ToolTipPosition.BOTTOM_LEFT))
+        self.check_box.installEventFilter(
+            ToolTipFilter(
+                self.check_box, showDelay=0, position=ToolTipPosition.BOTTOM_LEFT
+            )
+        )
 
         self.hBoxLayout.addWidget(self.check_box, 0, Qt.AlignLeft)
         self.hBoxLayout.addSpacing(16)
@@ -135,10 +176,12 @@ class BaseCheckBox(BaseLayout):
             if self.temporary and right_clicked is True:
                 checked = 2 * checked
             cfg.set_value(self.config_name, checked)
-        elif self.config_name.startswith('the_team_'):
+        elif self.config_name.startswith("the_team_"):
             index = int(self.config_name.split("_")[-1]) - 1
             if checked:
-                cfg.set_value("teams_be_select_num", cfg.get_value("teams_be_select_num") + 1)
+                cfg.set_value(
+                    "teams_be_select_num", cfg.get_value("teams_be_select_num") + 1
+                )
                 teams_be_select = cfg.get_value("teams_be_select")
                 teams_be_select[index] = True
                 teams_order = cfg.get_value("teams_order")
@@ -146,7 +189,9 @@ class BaseCheckBox(BaseLayout):
                 cfg.set_value("teams_be_select", teams_be_select)
                 cfg.set_value("teams_order", teams_order)
             else:
-                cfg.set_value("teams_be_select_num", cfg.get_value("teams_be_select_num") - 1)
+                cfg.set_value(
+                    "teams_be_select_num", cfg.get_value("teams_be_select_num") - 1
+                )
                 teams_be_select = cfg.get_value("teams_be_select")
                 teams_be_select[index] = False
                 teams_order = cfg.get_value("teams_order")
@@ -189,7 +234,7 @@ class NormalTextButton(BaseButton):
         if tactics == 1:
             self.button.setSizePolicy(
                 QSizePolicy.Expanding,  # 水平方向自动扩展
-                QSizePolicy.Fixed  # 垂直方向固定
+                QSizePolicy.Fixed,  # 垂直方向固定
             )
         self.hBoxLayout.addWidget(self.button)
         self.button.clicked.connect(self.clicked)
@@ -208,7 +253,12 @@ class NormalTextButton(BaseButton):
 
 
 class ToSettingButton(BaseButton):
-    def __init__(self, config_name, icon: Union[str, QIcon, FluentIconBase, None] = FIF.SETTING, parent=None):
+    def __init__(
+        self,
+        config_name,
+        icon: Union[str, QIcon, FluentIconBase, None] = FIF.SETTING,
+        parent=None,
+    ):
         super().__init__(config_name, parent=parent)
 
         self.setFixedHeight(30)
@@ -217,10 +267,10 @@ class ToSettingButton(BaseButton):
         self.button = SplitToolButton(icon, self)
 
         self.menu = RoundMenu(parent=self)
-        self.edit_name = QAction(FIF.EDIT.icon(), '命名')
-        self.del_action = QAction(FIF.DELETE.icon(), '删除')
-        self.copy_settings = QAction(FIF.COPY.icon(), '复制')
-        self.paste_settings = QAction(FIF.PASTE.icon(), '粘贴')
+        self.edit_name = Action(FIF.EDIT, "命名")
+        self.del_action = Action(FIF.DELETE, "删除")
+        self.copy_settings = Action(FIF.COPY, "复制")
+        self.paste_settings = Action(FIF.PASTE, "粘贴")
         self.menu.addAction(self.edit_name)
         self.menu.addAction(self.del_action)
         self.menu.addAction(self.copy_settings)
@@ -249,7 +299,12 @@ class ToSettingButton(BaseButton):
 
 
 class ChangePageButton(BaseButton):
-    def __init__(self, config_name, icon: Union[str, QIcon, FluentIconBase, None] = FIF.SETTING, parent=None):
+    def __init__(
+        self,
+        config_name,
+        icon: Union[str, QIcon, FluentIconBase, None] = FIF.SETTING,
+        parent=None,
+    ):
         super().__init__(config_name, parent=parent)
 
         self.setFixedHeight(30)
@@ -274,7 +329,12 @@ class ChangePageButton(BaseButton):
 
 
 class SettingTeamsButton(BaseButton):
-    def __init__(self, config_name, icon: Union[str, QIcon, FluentIconBase, None] = FIF.SETTING, parent=None):
+    def __init__(
+        self,
+        config_name,
+        icon: Union[str, QIcon, FluentIconBase, None] = FIF.SETTING,
+        parent=None,
+    ):
         super().__init__(config_name, parent=parent)
 
         self.setFixedHeight(30)
@@ -295,12 +355,15 @@ class BaseLabel(BaseLayout):
         self.config_name = config_name
         self.label = BodyLabel(config_name)
         self.text = config_name
-        self.label.setFont(QFont('Microsoft YaHei UI', 12))
+        self.label.setFont(QFont("Microsoft YaHei UI", 12))
         if cfg.zoom_scale != 0:
             self.label.setStyleSheet("font-size: 16px;")
         self.hBoxLayout.addWidget(self.label, Qt.AlignLeft)
         self.hBoxLayout.setContentsMargins(5, 0, 0, 0)
         self.setFixedHeight(25)
+
+        self.__on_theme_changed()
+        qconfig.themeChanged.connect(self.__on_theme_changed)
 
     def add_icon(self, icon):
         self.iconLabel = SettingIconWidget(icon, self)
@@ -315,16 +378,55 @@ class BaseLabel(BaseLayout):
         self.label.setText(text)
         self.label.repaint()
 
+    def __on_theme_changed(self, theme: str = "AUTO"):
+        # Preserve zoom-based font size when updating theme-dependent color
+        base_style = ""
+        if cfg.zoom_scale != 0:
+            base_style += "font-size: 16px; "
+        if isDarkTheme():
+            self.label.setStyleSheet(f"{base_style}color: white;")
+        else:
+            self.label.setStyleSheet(f"{base_style}color: black;")
+
+
+class RightClickComboBox(ComboBox):
+    RightClicked = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent=parent)
+        self.right_clicked = False
+
+    def mousePressEvent(self, e):
+        self.right_clicked = False
+        return super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        super().mouseReleaseEvent(e)
+        if e.button() == Qt.RightButton and self.dropMenu is not None:
+            self.right_clicked = True
+            self.RightClicked.emit()
+
 
 class BaseComboBox(BaseLayout):
-    def __init__(self, config_name, combo_box_width=None, parent=None):
+    def __init__(
+        self,
+        config_name: str,
+        combo_box_width: int | None = None,
+        tool_tip_delay: int = 0,
+        parent=None,
+    ):
         super().__init__(parent=parent)
         self.setObjectName(config_name)
         self.config_name = config_name
         self.items = None
-        self.combo_box = ComboBox(self)
+        self.combo_box = RightClickComboBox(self)
         self.hBoxLayout.addWidget(self.combo_box, stretch=1)
         self.setFixedHeight(30)
+        self.installEventFilter(
+            ToolTipFilter(
+                self, showDelay=tool_tip_delay, position=ToolTipPosition.BOTTOM_LEFT
+            )
+        )
         if combo_box_width and isinstance(combo_box_width, int):
             self.combo_box.setFixedWidth(combo_box_width)
 
@@ -359,6 +461,8 @@ class BaseComboBox(BaseLayout):
             for key in self.items:
                 self.combo_box.setItemText(index, self.tr(key))
                 index += 1
+        if self.toolTip():
+            self.setToolTip(self.tr(self.toolTip()))
 
 
 class BaseSpinBox(BaseLayout):

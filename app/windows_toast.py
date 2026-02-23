@@ -2,59 +2,59 @@ try:
     from windows_toasts import (
         InteractableWindowsToaster,
         Toast,
-        ToastInputTextBox,
-        ToastInputSelectionBox,
-        ToastSelection,
-        ToastButton,
-        ToastDuration,
-        ToastDisplayImage,
-        ToastImagePosition,
-        ToastImage,
-        ToastButtonColour,
         ToastActivatedEventArgs,
         ToastAudio,
+        ToastButton,
+        ToastButtonColour,
+        ToastDisplayImage,
+        ToastDuration,
+        ToastImage,
+        ToastImagePosition,
+        ToastInputSelectionBox,
+        ToastInputTextBox,
+        ToastSelection,
     )
+
     IMPORT_SUCCESS = True
 except ImportError:
     IMPORT_SUCCESS = False
     from typing import TYPE_CHECKING
+
     if TYPE_CHECKING:
         from windows_toasts import (
             InteractableWindowsToaster,
             Toast,
-            ToastInputTextBox,
-            ToastInputSelectionBox,
-            ToastSelection,
-            ToastButton,
-            ToastDuration,
-            ToastDisplayImage,
-            ToastImagePosition,
-            ToastImage,
-            ToastButtonColour,
             ToastActivatedEventArgs,
             ToastAudio,
+            ToastButton,
+            ToastButtonColour,
+            ToastDisplayImage,
+            ToastDuration,
+            ToastImage,
+            ToastImagePosition,
         )
 
 try:
-    from ..module.logger import log  # 正常导入方式
     from ..module.config import cfg
+    from ..module.logger import log  # 正常导入方式
 except ImportError:
     # 如果作为脚本直接运行，使用绝对路径
-    import sys
     import os
+    import sys
 
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from module.logger import log
     from module.config import cfg
+    from module.logger import log
 
-from pathlib import Path
-from enum import Enum
-from app import mediator
-from typing import Callable
-from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import QT_TRANSLATE_NOOP
-import winreg
 import sys
+import winreg
+from enum import Enum
+from pathlib import Path
+from typing import Callable
+
+from PySide6.QtWidgets import QApplication
+
+from app import mediator
 
 APPID = "AALC_Notification"
 """注册表内的应用ID"""
@@ -66,6 +66,7 @@ ICONPATH = r"assets\logo\my_icon.png"
 
 class TemplateToast(Enum):
     """通知模板"""
+
     NoneTemplate = 0
     TestTemplate = 1
     NormalTemplate = 2
@@ -152,6 +153,7 @@ def _normal_template_toast(title, msg, app_id, on_activated, **kwargs):
         log.debug(f"用户点击了通知，参数: {args.arguments}, 输入: {args.inputs}")
         if args.arguments == "close":
             mediator.kill_signal.emit()
+
     confirm_botton = ToastButton(
         content=QApplication.translate("WindowsToast", "知道了"), arguments="confirm"
     )
@@ -249,7 +251,7 @@ def _test_template_toast(title, msg, app_id, on_activated):
         toast.text_fields.append(msg)
     else:
         toast.text_fields += msg
-        
+
     # 发送通知
     toaster.show_toast(toast)
 
@@ -307,7 +309,6 @@ if __name__ == "__main__":
         ["第一行", "第二行", "第三行"],
         template=TemplateToast.TestTemplate,
     )
-    from time import sleep
 
     # sleep(5)
     # unregister_toast(APPID)

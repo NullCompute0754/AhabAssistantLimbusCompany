@@ -1,9 +1,9 @@
-import PyInstaller.__main__
+import argparse
 import os
 import shutil
-import sys
 import subprocess
-import argparse
+
+import PyInstaller.__main__
 
 # 读取版本号
 parser = argparse.ArgumentParser(description="Build AALC")
@@ -74,15 +74,15 @@ redundant_files = [
     "PySide6/Qt6OpenGL.dll",
     "PySide6/opengl32sw.dll",  # 软件渲染库，没GPU的机器才需要
     # 其他不需要的Qt模块
-    "PySide6/Qt6Pdf.dll",     # pdf文件
-    "PySide6/Qt6Network.dll", # 网络相关
+    "PySide6/Qt6Pdf.dll",  # pdf文件
+    "PySide6/Qt6Network.dll",  # 网络相关
     "PySide6/QtNetwork.pyd",
-    
     # rapidocr自带的模型文件，我们只用PPV4模型，可以删掉V5的
     "rapidocr/models/ch_PP-OCRv5_rec_mobile_infer.onnx",
     "rapidocr/models/ch_PP-OCRv5_mobile_det.onnx",
     # rapidocr用来可视化识别结果的字体，我们不用这个功能
-    "rapidocr/models/FZYTK.TTF",
+    # 但是因为rapidocr代码耦合的问题，即使不用可视化也会强制下载这个文件，所以还是留着吧...
+    # "rapidocr/models/FZYTK.TTF",
     # opencv的videoio插件，我们不需要
     "cv2/opencv_videoio_ffmpeg4110_64.dll",
 ]

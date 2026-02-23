@@ -9,30 +9,35 @@ import win32process
 from module.automation import auto
 from module.config import cfg
 from module.logger import log
+from utils.utils import check_game_running
+
 
 def kill_game():
     """关闭游戏"""
     if cfg.simulator:
-        if cfg.simulator_type ==0 :
+        if cfg.simulator_type == 0:
             from module.simulator.mumu_control import MumuControl
+
             MumuControl.connection_device.close_current_app()
         else:
             from module.simulator.simulator_control import SimulatorControl
+
             SimulatorControl.connection_device.close_current_app()
         return
     if platform.system() == "Windows":
         from module.game_and_screen import screen
-        _, pid = win32process.GetWindowThreadProcessId(screen.handle._hWnd)
-        os.system(f'taskkill /F /PID {pid}')
+
+        _, pid = win32process.GetWindowThreadProcessId(screen.handle.hwnd)
+        os.system(f"taskkill /F /PID {pid}")
     sleep(10)
     while True:
         kill = False
-        for proc in psutil.process_iter(['name']):
+        for proc in psutil.process_iter(["name"]):
             try:
                 # 获取进程的可执行文件名（如 "notepad.exe"）
-                proc_name = proc.info['name']
+                proc_name = proc.info["name"]
                 # 精确匹配进程名（区分大小写，取决于系统）
-                if not cfg.game_process_name in proc_name:
+                if cfg.game_process_name not in proc_name:
                     kill = True
                     break
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
@@ -46,7 +51,9 @@ def check_times(start_time, timeout=90, logs=True):
     """检查是否卡死超时，若是则尝试关闭重启游戏"""
     now_time = time.time()
     if logs and int(now_time - start_time) > 9 and int(now_time - start_time) % 10 == 0:
-        log.info(f"初始时间为{start_time}，此刻时间为{now_time}，已卡死{int(now_time - start_time)}秒")
+        log.info(
+            f"初始时间为{start_time}，此刻时间为{now_time}，已卡死{int(now_time - start_time)}秒"
+        )
         sleep(1)
     if now_time - start_time > timeout:
         log.info(f"已卡死超过{timeout}秒，尝试关闭重启游戏")
@@ -77,20 +84,32 @@ def retry():
         if auto.click_element("base/retry.png", threshold=0.9):
             auto.mouse_to_blank()
             continue
-        if auto.find_element("base/retry_countdown.png") \
-                or auto.find_element("base/retry.png") \
-                or auto.find_element("base/try_again.png"):
+        if (
+            auto.find_element("base/retry_countdown.png")
+            or auto.find_element("base/retry.png")
+            or auto.find_element("base/try_again.png")
+        ):
             auto.click_element("base/retry.png", threshold=0.9)
             continue
         if auto.find_element("base/clear_all_caches_assets.png", model="clam"):
+            if auto.click_element("base/update_confirm_assets.png"):
+                continue
             auto.mouse_click_blank()
+            continue
+        if auto.click_element("base/only_option_assets.png", model="clam"):
+            sleep(5)
+            if not check_game_running():
+                from tasks.base.script_task_scheme import init_game
+
+                init_game()
             continue
         break
 
 
 def restart_game():
     """重启游戏"""
-    from tasks.base.script_task_scheme import init_game
     from tasks.base.back_init_menu import back_init_menu
+    from tasks.base.script_task_scheme import init_game
+
     init_game()
     back_init_menu()
